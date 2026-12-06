@@ -81,6 +81,38 @@ class DatabaseCacheStoreTest extends TestCase
         $this->cache->putCache('tz_ahead_key', 'stale', '', -60);
 
         $this->assertNull($this->cache->getCache('tz_ahead_key'));
+
+        // The expired row still holds the key: rewriting must replace it.
+        $this->cache->putCache('tz_ahead_key', 'fresh', '', 60);
+        $this->assertEquals('fresh', $this->cache->getCache('tz_ahead_key'));
+    }
+
+    public function test_rewriting_an_expired_entry_stores_the_new_value()
+    {
+        $this->cache->putCache('rewrite_key', 'old', '', -60);
+        $this->cache->putCache('rewrite_key', 'new', '', 60);
+
+        $this->assertEquals('new', $this->cache->getCache('rewrite_key'));
+    }
+
+    public function test_rewriting_a_live_entry_applies_the_new_ttl()
+    {
+        $this->cache->putCache('ttl_key', 'v1', '', 60);
+        $this->cache->putCache('ttl_key', 'v2', '', -60);
+
+        $this->assertNull($this->cache->getCache('ttl_key'));
+    }
+
+    public function test_writes_to_a_key_leave_the_same_key_in_other_namespaces_untouched()
+    {
+        $this->cache->putCache('shared_key', ['a' => 1], 'nsA');
+        $this->cache->putCache('shared_key', ['b' => 1], 'nsB');
+
+        $this->cache->putCache('shared_key', ['b' => 2], 'nsB');
+        $this->cache->appendCache('shared_key', ['c' => 3], 'nsB');
+
+        $this->assertEquals(['a' => 1], $this->cache->getCache('shared_key', 'nsA'));
+        $this->assertEquals(['b' => 2, 'c' => 3], $this->cache->getCache('shared_key', 'nsB'));
     }
 
     public function testOverwriteExistingCacheInDatabase()

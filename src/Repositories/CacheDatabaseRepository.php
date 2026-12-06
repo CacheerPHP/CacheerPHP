@@ -44,18 +44,28 @@ class CacheDatabaseRepository
      */
     public function store(string $cacheKey, mixed $cacheData, string $namespace, string|int $ttl = 3600): bool
     {
-        // Use a strict null check, not !empty(): a stored falsy value (0, '',
-        // false) is still an existing row and must be UPDATEd, otherwise the
-        // INSERT path collides with the unique (cacheKey, cacheNamespace) index.
-
-        if (!is_null($this->retrieve($cacheKey, $namespace))) {
-            return $this->update($cacheKey, $cacheData, $namespace);
-        }
-
         // Guard against PHP_INT_MAX (forever) overflowing the integer add.
         $expiresAt = (int) $ttl >= PHP_INT_MAX ? PHP_INT_MAX : (time() + (int) $ttl);
         $expirationTime = $expiresAt === PHP_INT_MAX ? '9999-12-31 23:59:59' : date('Y-m-d H:i:s', $expiresAt);
         $createdAt = date('Y-m-d H:i:s');
+
+        // A row for this key, live or expired, holds the unique
+        // (cacheKey, cacheNamespace) index: overwrite it in place, with the new
+        // value and expiry, rather than inserting a second one.
+        if ($this->rowExists($cacheKey, $namespace)) {
+            $stmt = $this->connection->prepare(
+                "UPDATE {$this->table}
+                SET cacheData = :cacheData, expirationTime = :expirationTime, created_at = :createdAt
+                WHERE cacheKey = :cacheKey AND cacheNamespace = :namespace",
+            );
+            $stmt->bindValue(':cacheData', $this->serialize($cacheData));
+            $stmt->bindValue(':expirationTime', $expirationTime);
+            $stmt->bindValue(':createdAt', $createdAt);
+            $stmt->bindValue(':cacheKey', $cacheKey);
+            $stmt->bindValue(':namespace', $namespace);
+
+            return $stmt->execute();
+        }
 
         $stmt = $this->connection->prepare(
             "INSERT INTO {$this->table} (cacheKey, cacheData, cacheNamespace, expirationTime, created_at) 
@@ -68,6 +78,25 @@ class CacheDatabaseRepository
         $stmt->bindValue(':createdAt', $createdAt);
 
         return $stmt->execute() && $stmt->rowCount() > 0;
+    }
+
+    /**
+     * Whether a row exists for the key in the namespace, expired or not.
+     *
+     * @param string $cacheKey
+     * @param string $namespace
+     * @return bool
+     */
+    private function rowExists(string $cacheKey, string $namespace): bool
+    {
+        $stmt = $this->connection->prepare(
+            "SELECT 1 FROM {$this->table} WHERE cacheKey = :cacheKey AND cacheNamespace = :namespace LIMIT 1",
+        );
+        $stmt->bindValue(':cacheKey', $cacheKey);
+        $stmt->bindValue(':namespace', $namespace);
+        $stmt->execute();
+
+        return $stmt->fetchColumn() !== false;
     }
 
     /**
@@ -124,9 +153,9 @@ class CacheDatabaseRepository
     {
         $driver = $this->getDriver();
         if ($driver?->isMysqlFamily()) {
-            return "UPDATE {$this->table} SET cacheData = :cacheData, cacheNamespace = :namespace WHERE cacheKey = :cacheKey LIMIT 1";
+            return "UPDATE {$this->table} SET cacheData = :cacheData WHERE cacheKey = :cacheKey AND cacheNamespace = :namespace LIMIT 1";
         }
-        return "UPDATE {$this->table} SET cacheData = :cacheData, cacheNamespace = :namespace WHERE cacheKey = :cacheKey";
+        return "UPDATE {$this->table} SET cacheData = :cacheData WHERE cacheKey = :cacheKey AND cacheNamespace = :namespace";
     }
 
     /**

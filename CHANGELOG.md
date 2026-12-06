@@ -23,6 +23,13 @@ A maintenance release. No public method, signature, or storage format changes.
   expired as soon as they were written and rewriting one failed with a unique
   constraint error; when it was ahead, expired entries were still served. Reads
   now use PHP's clock too. Stored data is unchanged.
+- **Database writes replace the row they target.** Rewriting a key whose
+  entry had expired failed with a unique constraint error; overwriting a live
+  entry kept its old expiry instead of the new TTL; and writing a key that also
+  existed in another namespace updated both rows, failing with a unique
+  constraint error. `putCache()` now overwrites the row for that key and
+  namespace with the new value and TTL, and `appendCache()` touches only that
+  row.
 - **Redis `flushCache()` no longer wipes the whole Redis server.** It ran
   `FLUSHALL`, which deleted every database on the server — including keys,
   sessions, and queues that belong to other applications — and it also ran on
