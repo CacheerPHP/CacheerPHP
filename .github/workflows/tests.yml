@@ -1,0 +1,79 @@
+name: tests
+
+on:
+  push:
+    branches: [5.x]
+  pull_request:
+    branches: [5.x]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pest 4 needs PHP 8.3+; PHP 8.2 is covered by the boot job below.
+        php: ['8.3', '8.4', '8.5']
+
+    services:
+      # A throwaway server: the suite flushes it.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo, pdo_sqlite, openssl, zlib
+          coverage: none
+
+      # composer.lock is not committed on 5.x.
+      - run: composer update --no-interaction --no-progress --prefer-dist
+
+      # .env.example targets SQLite and Redis on localhost:6379.
+      - run: cp .env.example .env
+
+      - run: vendor/bin/pest --colors=always
+
+  # Install the way an application does (no dev tools, which can pull in
+  # polyfills that hide a missing class) and load the autoloader, which runs
+  # src/Boot/Configs.php.
+  boot:
+    name: Boot (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+
+      - run: find src -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      # --no-dev still resolves require-dev (Pest needs PHP 8.3+), so drop it.
+      - run: php -r '$j = json_decode(file_get_contents("composer.json"), true); unset($j["require-dev"]); file_put_contents("composer.json", json_encode($j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));'
+
+      - run: composer update --no-dev --no-interaction --no-progress --prefer-dist
+
+      - run: cp .env.example .env
+
+      - run: php -r 'require "vendor/autoload.php"; echo "Autoloader booted.", PHP_EOL;'

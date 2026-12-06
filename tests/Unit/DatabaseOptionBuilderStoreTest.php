@@ -55,9 +55,9 @@ class DatabaseOptionBuilderStoreTest extends TestCase
         $this->assertTrue($cache->isSuccess());
 
         // Validate via direct SQL against the custom table
-        $nowFunction = "DATETIME('now', 'localtime')";
-        $stmt = $this->pdo?->prepare("SELECT cacheData FROM {$this->table} WHERE cacheKey = :k AND cacheNamespace = '' AND expirationTime > $nowFunction LIMIT 1");
+        $stmt = $this->pdo?->prepare("SELECT cacheData FROM {$this->table} WHERE cacheKey = :k AND cacheNamespace = '' AND expirationTime > :now LIMIT 1");
         $stmt->bindValue(':k', $key);
+        $stmt->bindValue(':now', date('Y-m-d H:i:s'));
         $stmt->execute();
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 

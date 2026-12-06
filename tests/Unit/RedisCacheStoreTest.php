@@ -1,8 +1,10 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
+use Predis\Client as PredisClient;
 use Silviooosilva\CacheerPhp\Cacheer;
 use Silviooosilva\CacheerPhp\CacheStore\RedisCacheStore;
+use Silviooosilva\CacheerPhp\Config\Option\Builder\OptionBuilder;
 
 class RedisCacheStoreTest extends TestCase
 {
@@ -210,6 +212,43 @@ class RedisCacheStoreTest extends TestCase
         $this->assertEquals('Cache flushed successfully', $this->cache->getMessage());
     }
 
+    public function test_flush_cache_leaves_other_redis_databases_untouched()
+    {
+        $otherDatabase = $this->rawRedis(1);
+        $otherDatabase->set('cacheer_test_other_database', 'keep');
+
+        $this->cache->putCache('flush_scope_key', 'value');
+        $this->cache->flushCache();
+
+        $this->assertTrue($this->cache->isSuccess());
+        $this->assertNull($this->cache->getCache('flush_scope_key'));
+        $this->assertSame('keep', $otherDatabase->get('cacheer_test_other_database'));
+
+        $otherDatabase->del('cacheer_test_other_database');
+    }
+
+    public function test_flush_cache_with_a_prefix_only_deletes_keys_under_that_prefix()
+    {
+        // The '*' must match literally: an unescaped 'app*:*' pattern would
+        // also match the neighbouring 'app_b:' keyspace.
+        $cache = new Cacheer(OptionBuilder::forRedis()->setNamespace('app*:')->build());
+        $cache->setDriver()->useRedisDriver();
+
+        $redis = $this->rawRedis();
+        $redis->set('app_b:neighbour', 'keep');
+        $redis->set('unprefixed', 'keep');
+
+        $cache->putCache('k1', 'v1');
+        $cache->putCache('k2', 'v2', 'ns');
+        $cache->flushCache();
+
+        $this->assertTrue($cache->isSuccess());
+        $this->assertSame(0, $redis->exists('app*:k1'));
+        $this->assertSame(0, $redis->exists('app*:ns:k2'));
+        $this->assertSame('keep', $redis->get('app_b:neighbour'));
+        $this->assertSame('keep', $redis->get('unprefixed'));
+    }
+
     public function testHasCacheFromRedis()
     {
         $cacheKey = 'test_key';
@@ -402,6 +441,27 @@ class RedisCacheStoreTest extends TestCase
         $this->assertEquals($cacheData, $retrievedItems[$cacheKey]);
     }
 
+    public function test_get_all_reads_every_entry_of_a_large_namespace()
+    {
+        // More entries than one SCAN batch, so the cursor must be followed to the end.
+        for ($i = 0; $i < 1500; $i++) {
+            $this->cache->putCache("bulk_key_{$i}", $i, 'bulk');
+        }
+
+        $retrievedItems = $this->cache->getAll('bulk');
+
+        $this->assertCount(1500, $retrievedItems);
+        $this->assertSame(1499, $retrievedItems['bulk_key_1499']);
+    }
+
+    public function test_get_all_matches_glob_characters_in_a_namespace_literally()
+    {
+        $this->cache->putCache('k1', 'star', 'ns*');
+        $this->cache->putCache('k2', 'other', 'nsX');
+
+        $this->assertSame(['k1' => 'star'], $this->cache->getAll('ns*'));
+    }
+
     public function test_tag_and_flush_tag_in_redis_driver()
     {
         $k1 = 'tag_key_1';
@@ -434,6 +494,20 @@ class RedisCacheStoreTest extends TestCase
         $this->cache->flushTag('groupNS');
         $this->assertEmpty($this->cache->getCache($k1, $ns));
         $this->assertEmpty($this->cache->getCache($k2, $ns));
+    }
+
+    /**
+     * A client on the same server as the store, outside CacheerPHP.
+     */
+    private function rawRedis(int $database = 0): PredisClient
+    {
+        return new PredisClient([
+            'scheme'   => 'tcp',
+            'host'     => REDIS_CONNECTION_CONFIG['REDIS_HOST'],
+            'port'     => REDIS_CONNECTION_CONFIG['REDIS_PORT'],
+            'password' => REDIS_CONNECTION_CONFIG['REDIS_PASSWORD'],
+            'database' => $database,
+        ]);
     }
 
 }

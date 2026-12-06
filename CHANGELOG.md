@@ -5,6 +5,60 @@ All notable changes to CacheerPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.2.1] - 2026-12-06
+
+A maintenance release. No public method, signature, or storage format changes.
+
+### Fixed
+- **5.2.0 no longer fails to boot on PHP 8.2 and 8.3.** The configuration file
+  loaded by the autoloader referenced `Pdo\Mysql`, a class that only exists
+  from PHP 8.4, so every request failed with `Class "Pdo\Mysql" not found`
+  unless another package happened to install `symfony/polyfill-php84`. It now
+  uses `Pdo\Mysql` on PHP 8.4+, `PDO::MYSQL_*` before that, and skips the MySQL
+  init command when `pdo_mysql` is not loaded, so SQLite, Redis, file, and
+  array users no longer need that extension.
+- **Database entries expire on time when PHP's timezone differs from the
+  database's.** Expiry was written with PHP's clock but checked against the
+  database's (`NOW()`, SQLite `'localtime'`). When PHP was behind, entries
+  expired as soon as they were written and rewriting one failed with a unique
+  constraint error; when it was ahead, expired entries were still served. Reads
+  now use PHP's clock too. Stored data is unchanged.
+- **Database writes replace the row they target.** Rewriting a key whose
+  entry had expired failed with a unique constraint error; overwriting a live
+  entry kept its old expiry instead of the new TTL; and writing a key that also
+  existed in another namespace updated both rows, failing with a unique
+  constraint error. `putCache()` now overwrites the row for that key and
+  namespace with the new value and TTL, and `appendCache()` touches only that
+  row.
+- **Redis `flushCache()` no longer wipes the whole Redis server.** It ran
+  `FLUSHALL`, which deleted every database on the server — including keys,
+  sessions, and queues that belong to other applications — and it also ran on
+  a timer when `flushAfter` was configured. It now deletes only the keys under
+  the store's prefix (the `namespace` option), using `SCAN`; with no prefix it
+  flushes only the store's own database (database 0) with `FLUSHDB`. Glob
+  characters in the prefix match literally.
+- **Redis `getAll()` no longer blocks the server.** It listed keys with
+  `KEYS`, which blocks Redis while it walks the whole database. It now uses
+  `SCAN`. The entries it returns are unchanged.
+
+### Notes on the flush fix
+- 5.x joins the prefix and the key without a separator, so a prefix such as
+  `app` also covers `application:` keys. End the prefix with a separator
+  (`app:`), as the examples do.
+- Tag sets (`tag:<name>`) are not prefixed in 5.x, so a prefixed flush keeps
+  them. A later `flushTag()` can then delete an entry re-created under the
+  same key after the flush: an extra cache miss, never a stale value.
+
+### Changed
+- `composer.json` no longer declares a `version`; Packagist reads it from the
+  release tag.
+- README: the 5.x line is in maintenance (security and correctness fixes only,
+  until 12 October 2027), and the encryption section states what AES-256-CBC
+  without authentication does and does not protect against.
+- Added a GitHub Actions workflow: the test suite on PHP 8.3–8.5 against a Redis
+  service and SQLite, and an install-and-boot check on PHP 8.2 and 8.3 without
+  dev dependencies.
+
 ## [5.2.0] - 2026-06-27
 
 A **fully backwards-compatible** feature release focused on safe concurrency.

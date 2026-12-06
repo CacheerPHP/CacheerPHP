@@ -3,6 +3,7 @@
 namespace Silviooosilva\CacheerPhp\CacheStore;
 
 use Exception;
+use Generator;
 use Silviooosilva\CacheerPhp\CacheStore\CacheManager\GenericFlusher;
 use Silviooosilva\CacheerPhp\CacheStore\CacheManager\RedisCacheManager;
 use Silviooosilva\CacheerPhp\CacheStore\Support\OperationStatus;
@@ -141,17 +142,53 @@ class RedisCacheStore implements CacheerInterface, CacheReadStoreInterface, Cach
     }
 
     /**
-     * Flushes all cache items in Redis.
+     * Flushes the cache items this store owns.
+     *
+     * With a prefix (the `namespace` option) only keys under that prefix are
+     * deleted. Without one, only the store's Redis database is flushed. Other
+     * databases on the same server, and keys outside the prefix, are never
+     * touched.
      *
      * @return void
      */
     public function flushCache(): void
     {
-        if ($this->redis->flushall()) {
+        if ($this->keyspace->prefix() === '') {
+            $flushed = (bool) $this->redis->flushdb();
+        } else {
+            foreach ($this->scanKeys($this->keyspace->pattern()) as $keys) {
+                $this->redis->del($keys);
+            }
+            $flushed = true;
+        }
+
+        if ($flushed) {
             $this->status->record('Cache flushed successfully', true);
         } else {
             $this->status->record('Something went wrong. Please, try again.', false);
         }
+    }
+
+    /**
+     * Yields batches of keys matching a SCAN pattern.
+     *
+     * Unlike KEYS, SCAN walks the keyspace incrementally and does not block
+     * the Redis server while it does.
+     *
+     * @param string $pattern
+     * @return Generator<int, list<string>>
+     */
+    private function scanKeys(string $pattern): Generator
+    {
+        $cursor = '0';
+
+        do {
+            [$cursor, $keys] = $this->redis->scan($cursor, ['MATCH' => $pattern, 'COUNT' => 1000]);
+
+            if ($keys !== []) {
+                yield $keys;
+            }
+        } while ((string) $cursor !== '0');
     }
 
     /**
@@ -209,16 +246,17 @@ class RedisCacheStore implements CacheerInterface, CacheReadStoreInterface, Cach
      */
     public function getAll(string $namespace = ''): array
     {
-        $keys = $this->redis->keys($this->buildKey('*', $namespace));
         $results = [];
         $prefix = $this->buildKey('', $namespace);
         $prefixLen = strlen($prefix);
 
-        foreach ($keys as $fullKey) {
-            $cacheKey = substr($fullKey, $prefixLen);
-            $cacheData = $this->getCache($cacheKey, $namespace);
-            if ($cacheData !== null) {
-                $results[$cacheKey] = $cacheData;
+        foreach ($this->scanKeys($this->keyspace->pattern($namespace)) as $keys) {
+            foreach ($keys as $fullKey) {
+                $cacheKey = substr($fullKey, $prefixLen);
+                $cacheData = $this->getCache($cacheKey, $namespace);
+                if ($cacheData !== null) {
+                    $results[$cacheKey] = $cacheData;
+                }
             }
         }
 

@@ -18,6 +18,12 @@
 
 ---
 
+> [!IMPORTANT]
+> **This is the 5.x line, which is in maintenance.** It receives security and
+> correctness fixes only, until **12 October 2027**. New projects should use
+> [CacheerPHP 6](https://github.com/silviooosilva/CacheerPHP); to upgrade, follow the
+> [migration guide](https://github.com/silviooosilva/CacheerPHP/blob/6.x/MIGRATION.md).
+
 ## Why CacheerPHP?
 
 Most PHP caching solutions are either too minimal or buried inside a framework. CacheerPHP gives you a **complete caching toolkit** that works anywhere — from a small script to a full application — with a clean, fluent API and no framework lock-in.
@@ -216,6 +222,15 @@ $cache->putCache('token', 'sensitive-data');
 $token = $cache->getCache('token'); // "sensitive-data"
 ```
 
+> [!WARNING]
+> This encryption keeps values confidential, but it does not detect tampering:
+> AES-256-CBC as used here has no authentication tag, so anyone who can write to
+> your cache backend can alter a stored value without it being rejected. The key
+> is used as given — a key shorter than 32 bytes is silently padded with NUL
+> bytes — so use a random 32-character key, such as `bin2hex(random_bytes(16))`.
+> If your cache backend is shared with anything you don't trust, upgrade to
+> CacheerPHP 6, whose AES-256-GCM encryption rejects tampered values.
+
 ### Compression
 
 Reduce storage size with gzip compression — useful for large cached payloads:
@@ -342,7 +357,7 @@ $string = $cache->getCache('user:1')->toString();  // String cast
 | Method | Returns | Description |
 |---|---|---|
 | `clearCache($key, $ns)` | `bool` | Delete a single entry |
-| `flushCache()` | `bool` | Delete all entries |
+| `flushCache()` | `bool` | Delete all entries in this store (Redis: the keys under the `namespace` prefix, or the store's database when no prefix is set) |
 | `tag($tag, ...$keys)` | `bool` | Associate keys with a tag |
 | `flushTag($tag)` | `bool` | Delete all entries for a tag |
 
