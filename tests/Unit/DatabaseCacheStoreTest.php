@@ -59,6 +59,30 @@ class DatabaseCacheStoreTest extends TestCase
         $this->assertEmpty($this->cache->getCache($cacheKey));
         $this->assertFalse($this->cache->isSuccess());
     }
+
+    public function test_entry_is_readable_when_php_timezone_is_behind_the_database_clock()
+    {
+        // UTC-11: behind the clock of virtually any server.
+        $this->cache->setConfig()->setTimeZone('Pacific/Pago_Pago');
+
+        $this->cache->putCache('tz_behind_key', 'v1', '', 60);
+        $this->assertEquals('v1', $this->cache->getCache('tz_behind_key'));
+
+        // Rewriting must update the row, not collide with it.
+        $this->cache->putCache('tz_behind_key', 'v2', '', 60);
+        $this->assertEquals('v2', $this->cache->getCache('tz_behind_key'));
+    }
+
+    public function test_entry_expires_when_php_timezone_is_ahead_of_the_database_clock()
+    {
+        // UTC+14: ahead of the clock of virtually any server.
+        $this->cache->setConfig()->setTimeZone('Pacific/Kiritimati');
+
+        $this->cache->putCache('tz_ahead_key', 'stale', '', -60);
+
+        $this->assertNull($this->cache->getCache('tz_ahead_key'));
+    }
+
     public function testOverwriteExistingCacheInDatabase()
     {
 
@@ -80,12 +104,10 @@ class DatabaseCacheStoreTest extends TestCase
         $this->cache->appendCache($cacheKey, $newCacheData);
         $this->assertEquals('Cache updated successfully.', $this->cache->getMessage());
 
-        $driver = Connect::getInstance()->getAttribute(PDO::ATTR_DRIVER_NAME);
-        $nowFunction = ($driver === 'sqlite') ? "DATETIME('now', 'localtime')" : 'NOW()';
-
-        $query = $db->prepare("SELECT cacheData FROM cacheer_table WHERE cacheKey = ? AND cacheNamespace = ? AND expirationTime > $nowFunction");
+        $query = $db->prepare('SELECT cacheData FROM cacheer_table WHERE cacheKey = ? AND cacheNamespace = ? AND expirationTime > ?');
         $query->bindValue(1, $cacheKey);
         $query->bindValue(2, '');
+        $query->bindValue(3, date('Y-m-d H:i:s'));
 
         $this->assertTrue($query->execute());
 

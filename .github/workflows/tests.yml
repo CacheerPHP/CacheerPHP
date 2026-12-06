@@ -69,6 +69,9 @@ jobs:
 
       - run: find src -name '*.php' -print0 | xargs -0 -n1 php -l
 
+      # --no-dev still resolves require-dev (Pest needs PHP 8.3+), so drop it.
+      - run: php -r '$j = json_decode(file_get_contents("composer.json"), true); unset($j["require-dev"]); file_put_contents("composer.json", json_encode($j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));'
+
       - run: composer update --no-dev --no-interaction --no-progress --prefer-dist
 
       - run: cp .env.example .env

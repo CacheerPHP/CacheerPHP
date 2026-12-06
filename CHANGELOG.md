@@ -17,6 +17,12 @@ A maintenance release. No public method, signature, or storage format changes.
   uses `Pdo\Mysql` on PHP 8.4+, `PDO::MYSQL_*` before that, and skips the MySQL
   init command when `pdo_mysql` is not loaded, so SQLite, Redis, file, and
   array users no longer need that extension.
+- **Database entries expire on time when PHP's timezone differs from the
+  database's.** Expiry was written with PHP's clock but checked against the
+  database's (`NOW()`, SQLite `'localtime'`). When PHP was behind, entries
+  expired as soon as they were written and rewriting one failed with a unique
+  constraint error; when it was ahead, expired entries were still served. Reads
+  now use PHP's clock too. Stored data is unchanged.
 - **Redis `flushCache()` no longer wipes the whole Redis server.** It ran
   `FLUSHALL`, which deleted every database on the server — including keys,
   sessions, and queues that belong to other applications — and it also ran on

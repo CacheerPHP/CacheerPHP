@@ -79,16 +79,14 @@ class CacheDatabaseRepository
      */
     public function retrieve(string $cacheKey, string $namespace = ''): mixed
     {
-        $driver = $this->getDriver();
-        $nowFunction = $this->getCurrentDateTime($driver);
-
         $stmt = $this->connection->prepare(
-            "SELECT cacheData FROM {$this->table} 
-            WHERE cacheKey = :cacheKey AND cacheNamespace = :namespace AND expirationTime > $nowFunction
+            "SELECT cacheData FROM {$this->table}
+            WHERE cacheKey = :cacheKey AND cacheNamespace = :namespace AND expirationTime > :now
             LIMIT 1",
         );
         $stmt->bindValue(':cacheKey', $cacheKey);
         $stmt->bindValue(':namespace', $namespace);
+        $stmt->bindValue(':now', $this->now());
         $stmt->execute();
 
         $data = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -102,14 +100,12 @@ class CacheDatabaseRepository
      */
     public function getAll(string $namespace = ''): array
     {
-        $driver = $this->getDriver();
-        $nowFunction = $this->getCurrentDateTime($driver);
-
         $stmt = $this->connection->prepare(
-            "SELECT cacheKey, cacheData FROM {$this->table} 
-            WHERE cacheNamespace = :namespace AND expirationTime > $nowFunction",
+            "SELECT cacheKey, cacheData FROM {$this->table}
+            WHERE cacheNamespace = :namespace AND expirationTime > :now",
         );
         $stmt->bindValue(':namespace', $namespace);
+        $stmt->bindValue(':now', $this->now());
         $stmt->execute();
 
         $results = [];
@@ -274,14 +270,17 @@ class CacheDatabaseRepository
     }
 
     /**
-    * Gets the current date and time based on the database driver.
+    * The current time, from the same PHP clock and timezone that store() uses
+    * to write expirationTime.
     *
-    * @param ?DatabaseDriver $driver
+    * The database's own clock (NOW(), SQLite 'localtime') follows the server's
+    * timezone, which can differ from PHP's, so entries would expire early or late.
+    *
     * @return string
     */
-    private function getCurrentDateTime(?DatabaseDriver $driver): string
+    private function now(): string
     {
-        return ($driver === DatabaseDriver::SQLITE) ? "DATETIME('now', 'localtime')" : 'NOW()';
+        return date('Y-m-d H:i:s');
     }
 
     /**
