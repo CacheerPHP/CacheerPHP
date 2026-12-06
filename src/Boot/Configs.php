@@ -70,6 +70,16 @@ $commonPdoOptions = [
     PDO::ATTR_CASE               => PDO::CASE_NATURAL,
 ];
 
+// This file runs on every autoload, so it must not reference a class or
+// constant that may be missing. Pdo\Mysql exists from PHP 8.4 (which deprecates
+// PDO::MYSQL_*); PHP 8.2/8.3 only have PDO::MYSQL_*. Neither exists without
+// pdo_mysql, which only the MySQL/MariaDB driver needs.
+$mysqlInitCommand = match (true) {
+    class_exists(Pdo\Mysql::class)          => Pdo\Mysql::ATTR_INIT_COMMAND,
+    defined('PDO::MYSQL_ATTR_INIT_COMMAND') => constant('PDO::MYSQL_ATTR_INIT_COMMAND'),
+    default                                 => null,
+};
+
 $mysqlConfig = [
     'adapter'  => DatabaseDriver::MYSQL->value,
     'driver'   => DatabaseDriver::MYSQL->dsnName(),
@@ -79,7 +89,7 @@ $mysqlConfig = [
     'username' => $User,
     'passwd'   => $Password,
     'options'  => array_replace(
-        [Pdo\Mysql::ATTR_INIT_COMMAND => 'SET NAMES utf8'],
+        $mysqlInitCommand === null ? [] : [$mysqlInitCommand => 'SET NAMES utf8'],
         $commonPdoOptions,
     ),
 ];
