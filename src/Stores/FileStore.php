@@ -361,7 +361,7 @@ final class FileStore implements
                     );
                 }
                 $next = CounterArithmetic::add($key, $current, $amount);
-                $expiresAt = $ttl?->expiresAt($this->clock) ?? $entry->expiresAt();
+                $expiresAt = $ttl === null ? $entry->expiresAt() : $ttl->expiresAt($this->clock);
             } else {
                 $next = CounterArithmetic::add($key, $initial ?? 0, $amount);
                 $expiresAt = $ttl?->expiresAt($this->clock);
@@ -389,7 +389,7 @@ final class FileStore implements
                 return false;
             }
 
-            $this->write($key, $value, $ttl?->expiresAt($this->clock) ?? $entry->expiresAt());
+            $this->write($key, $value, $ttl === null ? $entry->expiresAt() : $ttl->expiresAt($this->clock));
 
             return true;
         });

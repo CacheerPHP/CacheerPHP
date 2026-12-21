@@ -412,7 +412,7 @@ final class RedisStore implements
                     );
                 }
                 $next = CounterArithmetic::add($key, $current, $amount);
-                $expiresAt = $ttl?->expiresAt($this->clock) ?? $entry->expiresAt();
+                $expiresAt = $ttl === null ? $entry->expiresAt() : $ttl->expiresAt($this->clock);
             } else {
                 $next = CounterArithmetic::add($key, $initial ?? 0, $amount);
                 $expiresAt = $ttl?->expiresAt($this->clock);
@@ -440,7 +440,7 @@ final class RedisStore implements
                 return false;
             }
 
-            $expiresAt = $ttl?->expiresAt($this->clock) ?? $entry->expiresAt();
+            $expiresAt = $ttl === null ? $entry->expiresAt() : $ttl->expiresAt($this->clock);
             $this->write($key, $value, $expiresAt, $this->remainingSeconds($expiresAt));
 
             return true;

@@ -357,7 +357,7 @@ final class ArrayStore implements
                 );
             }
             $next = CounterArithmetic::add($key, $current, $amount);
-            $expiresAt = $ttl?->expiresAt($this->clock) ?? $entry->expiresAt();
+            $expiresAt = $ttl === null ? $entry->expiresAt() : $ttl->expiresAt($this->clock);
         } else {
             $next = CounterArithmetic::add($key, $initial ?? 0, $amount);
             $expiresAt = $ttl?->expiresAt($this->clock);
@@ -383,7 +383,7 @@ final class ArrayStore implements
             return false;
         }
 
-        $expiresAt = $ttl?->expiresAt($this->clock) ?? $entry->expiresAt();
+        $expiresAt = $ttl === null ? $entry->expiresAt() : $ttl->expiresAt($this->clock);
         $this->items[$key->identity()] = CacheEntry::hit($key, $value, $this->clock->now(), $expiresAt);
 
         return true;
