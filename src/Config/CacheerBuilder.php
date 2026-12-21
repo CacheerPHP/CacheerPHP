@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Silviooosilva\CacheerPhp\Config;
 
 use Closure;
-use LogicException;
 use PDO;
 use Silviooosilva\CacheerPhp\Cacheer;
 use Silviooosilva\CacheerPhp\Contracts\Clock;
@@ -38,34 +37,14 @@ use Silviooosilva\CacheerPhp\Storage\Encryption\Keyring;
 final class CacheerBuilder
 {
     /**
-     * @var string
+     * The chosen store, captured with its own arguments by the driver method and
+     * built in create() once the pipeline and clock are final. There is no driver
+     * tag to keep in sync with per-driver fields, so a half-configured store
+     * cannot be represented; the last driver method called wins.
+     *
+     * @var Closure(PipelineConfig, ?Clock): Cacheer
      */
-    private string $driver = 'array';
-
-    /**
-     * @var ?string
-     */
-    private ?string $directory = null;
-
-    /**
-     * @var ?PDO
-     */
-    private ?PDO $pdo = null;
-
-    /**
-     * @var string
-     */
-    private string $table = 'cacheer_store';
-
-    /**
-     * @var ?RedisConnection
-     */
-    private ?RedisConnection $connection = null;
-
-    /**
-     * @var string
-     */
-    private string $prefix = 'cacheer';
+    private Closure $store;
 
     /**
      * @var ?Clock
@@ -85,6 +64,7 @@ final class CacheerBuilder
     public function __construct()
     {
         $this->pipeline = PipelineConfig::default();
+        $this->inMemory();
     }
 
     /**
@@ -92,7 +72,8 @@ final class CacheerBuilder
      */
     public function inMemory(): CacheerBuilder
     {
-        $this->driver = 'array';
+        $this->store = static fn (PipelineConfig $pipeline, ?Clock $clock): Cacheer
+            => Cacheer::inMemory($clock);
 
         return $this;
     }
@@ -103,8 +84,8 @@ final class CacheerBuilder
      */
     public function file(string $directory): CacheerBuilder
     {
-        $this->driver = 'file';
-        $this->directory = $directory;
+        $this->store = static fn (PipelineConfig $pipeline, ?Clock $clock): Cacheer
+            => Cacheer::file($directory, $pipeline, $clock);
 
         return $this;
     }
@@ -116,9 +97,8 @@ final class CacheerBuilder
      */
     public function database(PDO $pdo, string $table = 'cacheer_store'): CacheerBuilder
     {
-        $this->driver = 'database';
-        $this->pdo = $pdo;
-        $this->table = $table;
+        $this->store = static fn (PipelineConfig $pipeline, ?Clock $clock): Cacheer
+            => Cacheer::database($pdo, $table, $pipeline, $clock);
 
         return $this;
     }
@@ -130,9 +110,8 @@ final class CacheerBuilder
      */
     public function redis(RedisConnection $connection, string $prefix = 'cacheer'): CacheerBuilder
     {
-        $this->driver = 'redis';
-        $this->connection = $connection;
-        $this->prefix = $prefix;
+        $this->store = static fn (PipelineConfig $pipeline, ?Clock $clock): Cacheer
+            => Cacheer::redis($connection, $prefix, $pipeline, $clock);
 
         return $this;
     }
@@ -286,12 +265,7 @@ final class CacheerBuilder
      */
     public function create(): Cacheer
     {
-        $cache = match ($this->driver) {
-            'file'     => Cacheer::file($this->require($this->directory, 'file(directory)'), $this->pipeline, $this->clock),
-            'database' => Cacheer::database($this->require($this->pdo, 'database(pdo)'), $this->table, $this->pipeline, $this->clock),
-            'redis'    => Cacheer::redis($this->require($this->connection, 'redis(connection)'), $this->prefix, $this->pipeline, $this->clock),
-            default    => Cacheer::inMemory($this->clock),
-        };
+        $cache = ($this->store)($this->pipeline, $this->clock);
 
         return $this->policy !== null ? $cache->withPolicy($this->policy) : $cache;
     }
@@ -302,16 +276,5 @@ final class CacheerBuilder
     private function policy(): CachePolicy
     {
         return $this->policy ??= CachePolicy::defaults();
-    }
-
-    /**
-     * @template T
-     * @param T|null $value
-     * @param string $call
-     * @return T
-     */
-    private function require(mixed $value, string $call): mixed
-    {
-        return $value ?? throw new LogicException("Call {$call} before create().");
     }
 }

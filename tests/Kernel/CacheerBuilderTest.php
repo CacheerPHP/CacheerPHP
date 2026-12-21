@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Kernel;
 
+use PDO;
 use PHPUnit\Framework\TestCase;
 use Silviooosilva\CacheerPhp\Cacheer;
 use Silviooosilva\CacheerPhp\Config\CacheerBuilder;
+use Silviooosilva\CacheerPhp\Stores\Support\DatabaseStoreSchema;
 use Silviooosilva\CacheerPhp\Support\SystemClock;
 use Tests\Support\FakeClock;
 
@@ -97,6 +99,33 @@ final class CacheerBuilderTest extends TestCase
 
         $clock->advance(2);
         self::assertNull($cache->get('k'));
+    }
+
+    public function testDatabaseUsesTheGivenTableAndPipeline(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        DatabaseStoreSchema::migrate($pdo, 'builder_cache');
+
+        $cache = Cacheer::build()
+            ->database($pdo, 'builder_cache')
+            ->gzip()
+            ->clock(new FakeClock())
+            ->create();
+
+        $cache->set('k', ['v' => 1]);
+
+        self::assertSame(['v' => 1], $cache->get('k'));
+        self::assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM builder_cache')->fetchColumn());
+    }
+
+    public function testTheLastDriverCalledWins(): void
+    {
+        $cache = Cacheer::build()->file($this->dir)->inMemory()->create();
+        $cache->set('k', 'v');
+
+        self::assertSame('v', $cache->get('k'));
+        self::assertDirectoryDoesNotExist($this->dir);
     }
 
     public function testClockIsInjected(): void
