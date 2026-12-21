@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- "Unit" aggregates the Kernel, Storage and Contract directories, so the
+     suites overlap. A run with no testsuite selected would load every suite
+     and PHPUnit warns for each file it already added; defaultTestSuite picks
+     two suites that together cover every test exactly once. -->
 <phpunit bootstrap="vendor/autoload.php"
+         defaultTestSuite="Unit,Integration"
          colors="true">
     <testsuites>
         <!-- The default, service-free suite: the whole v6 library minus the
