@@ -5,6 +5,16 @@ All notable changes to CacheerPHP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A forever TTL on an existing counter or swapped value is honoured.**
+  `increment()` on an existing key and `compareAndSwap()` with
+  `Ttl::forever()` kept the entry's old expiry instead of removing it, so the
+  entry still expired. This affected every built-in store. Passing no TTL still
+  keeps the current expiry.
+
 ## [6.1.1] - 2026-10-31
 
 ### Added

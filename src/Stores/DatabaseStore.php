@@ -421,7 +421,7 @@ final class DatabaseStore implements
                     );
                 }
                 $next = CounterArithmetic::add($key, $current, $amount);
-                $expiresAt = $ttl?->expiresAt($this->clock) ?? $this->nullableInt($row['expires_at']);
+                $expiresAt = $ttl === null ? $this->nullableInt($row['expires_at']) : $ttl->expiresAt($this->clock);
             } else {
                 $next = CounterArithmetic::add($key, $initial ?? 0, $amount);
                 $expiresAt = $ttl?->expiresAt($this->clock);
@@ -449,7 +449,7 @@ final class DatabaseStore implements
                 return false;
             }
 
-            $this->upsert($key, $value, $ttl?->expiresAt($this->clock) ?? $this->nullableInt($row['expires_at']));
+            $this->upsert($key, $value, $ttl === null ? $this->nullableInt($row['expires_at']) : $ttl->expiresAt($this->clock));
 
             return true;
         });

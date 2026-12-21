@@ -519,6 +519,43 @@ abstract class StoreConformance extends TestCase
         self::assertSame(42, $this->store->get($counter)->value());
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function atomicWrites(): array
+    {
+        return ['increment' => ['increment'], 'compareAndSwap' => ['compareAndSwap']];
+    }
+
+    /**
+     * Rewriting an existing entry: no TTL keeps its expiry, and a forever TTL
+     * removes it. Ttl::forever() has no expiry time, so a store that falls back
+     * to the old expiry whenever the new one is null ignores it.
+     */
+    #[DataProvider('atomicWrites')]
+    public function testAnAtomicRewriteHonoursAForeverTtlAndOtherwiseKeepsTheExpiry(string $operation): void
+    {
+        $store = $this->requireCapability(AtomicStore::class);
+        $forever = Key::named('forever');
+        $kept = Key::named('kept');
+        $this->store->set($forever, 1, Ttl::seconds(60));
+        $this->store->set($kept, 1, Ttl::seconds(60));
+
+        // Both operations turn the stored 1 into 2.
+        $rewrite = static fn (Key $key, ?Ttl $ttl): mixed => $operation === 'increment'
+            ? $store->increment($key, 1, null, $ttl)
+            : $store->compareAndSwap($key, 1, 2, $ttl);
+
+        $rewrite($forever, Ttl::forever());
+        $rewrite($kept, null);
+
+        self::assertNull($this->store->get($forever)->expiresAt(), 'a forever TTL must clear the old expiry');
+
+        $this->clock->advance(61);
+        self::assertSame(2, $this->store->get($forever)->valueOr(), 'a forever entry must outlive the old expiry');
+        self::assertTrue($this->store->get($kept)->isMiss(), 'no TTL must keep the old expiry');
+    }
+
     public function testCounterOverflowFailsAndKeepsThePreviousValue(): void
     {
         $store = $this->requireCapability(AtomicStore::class);
